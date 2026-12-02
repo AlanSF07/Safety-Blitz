@@ -87,8 +87,8 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 <div class="wrap">
 <header>
 <p class="org">TK Elevadores Chile · Prevención de Riesgos</p>
-<h1>Evaluación práctica del técnico en la Guía de Campo PPS</h1>
-<p class="lead">Observe al técnico ejecutar cada práctica en el equipo y marque el resultado. 90% del puntaje es práctica en terreno, 10% conocimiento base.</p>
+<h1>Evaluación práctica en la Guía de Campo PPS</h1>
+<p class="lead">Observe al evaluado (técnico, técnico de puesta en marcha o supervisor) ejecutar cada práctica en el equipo y marque el resultado. 90% del puntaje es práctica en terreno, 10% conocimiento base.</p>
 <p class="kp" id="who" style="display:none">Evaluador: <b id="whoN"></b> · <button class="lnk" id="bOut">Cambiar evaluador</button></p>
 </header>
 <div id="gate" class="how" style="margin-bottom:24px"><b>Ingreso de evaluador</b>
@@ -112,7 +112,8 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 <main class="wrap" id="app" hidden>
 <h2>Datos de la evaluación</h2>
 <div class="grid">
-<label>Técnico evaluado<input id="f_tec" autocomplete="off"></label>
+<label>Nombre del evaluado<input id="f_tec" autocomplete="off"></label>
+<label>Cargo<select id="f_car"><option>Técnico</option><option>Técnico de puesta en marcha</option><option>Supervisor</option></select></label>
 <label>Sucursal<input id="f_suc" placeholder="Concepción"></label>
 <label>Línea de negocio<select id="f_lin"><option>Servicio (mantención)</option><option>Reparaciones</option><option>Obras nuevas (NI)</option><option>Modernización (MOD)</option></select></label>
 <label>Tipo de evaluación<select id="f_tip"><option>Seguimiento en terreno</option><option>Inducción</option><option>Reciclaje anual</option><option>Post incidente</option></select></label>
@@ -122,7 +123,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 
 <div class="how"><b>Cómo aplicar</b>
 <ul>
-<li><b>Demostración</b>: el técnico lo hace en el equipo; usted observa. <b>Situación</b>: plantee el caso y luego abra la respuesta esperada.</li>
+<li><b>Demostración</b>: el evaluado lo hace en el equipo; usted observa. <b>Situación</b>: plantee el caso y luego abra la respuesta esperada.</li>
 <li>Cumple 100 · Parcial 50 · No cumple 0 · N/A no cuenta.</li>
 <li>Un ítem <b>crítico</b> en “No cumple” = No competente.</li>
 </ul></div>
@@ -132,7 +133,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 
 <h2>Resultado</h2>
 <div id="res"></div>
-<label style="margin-top:14px">Retroalimentación al técnico / compromisos<textarea id="f_fb" placeholder="Fortalezas observadas, brechas y acuerdo de reentrenamiento con fecha"></textarea></label>
+<label style="margin-top:14px">Retroalimentación al evaluado / compromisos<textarea id="f_fb" placeholder="Fortalezas observadas, brechas y acuerdo de reentrenamiento con fecha"></textarea></label>
 <div class="btns">
 <button class="b pr" id="bSave">Guardar en base de datos</button>
 <button class="b" id="bCopy">Copiar resumen</button>
@@ -143,7 +144,7 @@ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 
 <h2>Mis evaluaciones</h2>
 <p class="kp" id="dbst">Cargando…</p>
-<label>Buscar técnico<input id="ft" placeholder="Nombre"></label>
+<label>Buscar evaluado<input id="ft" placeholder="Nombre"></label>
 <div id="hist" style="margin-top:10px"></div>
 </main>
 <div class="wrap"><footer>Basado en la Guía de Campo PPS TKE Latinoamérica (24-04-2025): Absolutos SIF 1 a 7, 10 Reglas que Salvan Vidas y Certificación de entrenamiento práctico PPS. Cada evaluación queda registrada con el nombre del evaluador. Resultados consolidados en el <a href="panel.html" style="color:var(--or)">panel de Prevención de Riesgos</a>.</footer></div>
@@ -192,7 +193,7 @@ const M=[
 ['T',0,'¿Qué reporta, cómo y cuándo?','Todo accidente, lesión y peligro, de inmediato, a través de la aplicación Ideagen, aplicativo Hazards, en su móvil. Ante cualquier inconveniente con el reporte, acude al supervisor.']]}
 ];
 const $=id=>document.getElementById(id);
-const F=['tec','suc','lin','tip','fec','fb'];
+const F=['tec','car','suc','lin','tip','fec','fb'];
 const K='pps_borrador_v1';
 let S={},NA={};
 const L={1:'Cumple','0.5':'Parcial',0:'No cumple',na:'N/A'};
@@ -234,11 +235,11 @@ function save(){try{const d={S,NA,f:{},c:{},id:curId};F.forEach(k=>d.f[k]=$('f_'
 function load(d){curId=d.id||null;S=d.S||{};NA=d.NA||{};F.forEach(k=>{if(d.f&&d.f[k]!=null)$('f_'+k).value=d.f[k]});M.forEach(m=>{$('c_'+m.id).value=(d.c&&d.c[m.id])||''});document.querySelectorAll('[data-na]').forEach(c=>c.checked=!!NA[c.dataset.na]);paint()}
 
 function summary(){const r=calc(),f=k=>$('f_'+k).value||'-';
- let t=`EVALUACIÓN PRÁCTICA GUÍA DE CAMPO PPS – TK Elevadores Chile\nTécnico: ${f('tec')} | Sucursal: ${f('suc')}\nLínea: ${f('lin')} | Tipo: ${f('tip')} | Fecha: ${f('fec')}\nEvaluador: ${f('ev')}\n\nRESULTADO: ${r.st} | Total ${pct(r.tot)} (Práctica ${pct(r.pp)} · Teoría ${pct(r.tp)}) | Avance ${r.done}/${r.app}\n\nPOR MÓDULO\n`;
+ let t=`EVALUACIÓN PRÁCTICA GUÍA DE CAMPO PPS – TK Elevadores Chile\nEvaluado: ${f('tec')} | Cargo: ${f('car')} | Sucursal: ${f('suc')}\nLínea: ${f('lin')} | Tipo: ${f('tip')} | Fecha: ${f('fec')}\nEvaluador: ${f('ev')}\n\nRESULTADO: ${r.st} | Total ${pct(r.tot)} (Práctica ${pct(r.pp)} · Teoría ${pct(r.tp)}) | Avance ${r.done}/${r.app}\n\nPOR MÓDULO\n`;
  r.per.forEach(p=>{t+=`- ${p.m.n}: ${p.on?pct(p.v):'No aplica'}${$('c_'+p.m.id).value?' · Obs: '+$('c_'+p.m.id).value:''}\n`});
  if(r.crit.length)t+=`\nCRÍTICOS NO CUMPLIDOS\n${r.crit.map(x=>'- '+x).join('\n')}\n`;
  if(r.opp.length)t+=`\nOPORTUNIDADES DE MEJORA\n${r.opp.map(x=>'- '+x).join('\n')}\n`;
- t+=`\nRETROALIMENTACIÓN / COMPROMISOS\n${$('f_fb').value||'-'}\n\nFirma técnico: ____________   Firma evaluador: ____________`;return t}
+ t+=`\nRETROALIMENTACIÓN / COMPROMISOS\n${$('f_fb').value||'-'}\n\nFirma evaluado: ____________   Firma evaluador: ____________`;return t}
 async function copy(txt,ok){const o=$('out');o.style.display='block';o.value=txt;try{await navigator.clipboard.writeText(txt);$('msg').textContent=ok}catch(e){o.select();$('msg').textContent='Texto listo abajo: selecciónelo y cópielo.'}}
 const r100=x=>x==null?null:Math.round(x*100);
 const sb=supabase.createClient('https://vcwabxqljpkrazvvonrp.supabase.co','sb_publishable_gk2SPMVgbpR9mhIyXvqcRg_2C3ijb6C');
@@ -246,11 +247,11 @@ let EV=null,rows=[],curId=null,busy=false;
 const KS='pps_sesion_v1';
 function record(){const r=calc(),f=k=>$('f_'+k).value.trim();const mod={},com={};
  r.per.forEach(p=>{mod[p.m.id]={n:p.m.n,v:p.on?r100(p.v):'NA'};com[p.m.id]=$('c_'+p.m.id).value});
- return{fecha:f('fec')||null,tecnico:f('tec'),sucursal:f('suc'),linea:f('lin'),tipo:f('tip'),
+ return{fecha:f('fec')||null,tecnico:f('tec'),cargo:f('car'),sucursal:f('suc'),linea:f('lin'),tipo:f('tip'),
  total:r100(r.tot),practica:r100(r.pp),teoria:r100(r.tp),estado:r.st,completo:r.done===r.app,criticos:r.crit.length,
  data:{criticosLista:r.crit,oportunidades:r.opp,modulos:mod,items:S,na:NA,comentarios:com,feedback:$('f_fb').value}}}
 async function saveDb(){if(busy||!EV)return;const m=$('msg');
- if(!$('f_tec').value.trim()){m.textContent='Ingrese el nombre del técnico antes de guardar.';$('f_tec').focus();return}
+ if(!$('f_tec').value.trim()){m.textContent='Ingrese el nombre del evaluado antes de guardar.';$('f_tec').focus();return}
  if(!$('f_suc').value.trim()){m.textContent='Ingrese la sucursal o ciudad.';$('f_suc').focus();return}
  const r=calc();if(!r.done){m.textContent='Marque al menos un ítem antes de guardar.';return}
  busy=true;m.textContent='Guardando…';
@@ -263,11 +264,11 @@ async function cargar(){const st=$('dbst');
  if(error){st.textContent='No se pudieron cargar sus evaluaciones.';return}
  rows=data||[];st.textContent=rows.length?`${rows.length} evaluaciones registradas por usted.`:'Aún no registra evaluaciones.';renderDb()}
 function renderDb(){const t=$('ft').value.trim().toLowerCase(),v=rows.filter(x=>!t||String(x.tecnico||'').toLowerCase().includes(t));
- $('hist').innerHTML=v.length?`<table class="hist stack"><thead><tr><th>Fecha</th><th>Técnico</th><th>Sucursal</th><th>Resultado</th><th>Total</th><th></th></tr></thead><tbody>${v.map(x=>`<tr><td>${esc(x.fecha||'-')}</td><td>${esc(x.tecnico||'-')}</td><td>${esc(x.sucursal||'-')}</td><td>${esc(x.estado||'-')}${x.completo?'':' (incompleta)'}</td><td class="n">${typeof x.total==='number'?x.total+'%':'—'}</td><td><button class="lnk" data-o="${esc(x.id)}">Abrir</button></td></tr>`).join('')}</tbody></table>`:''}
+ $('hist').innerHTML=v.length?`<table class="hist stack"><thead><tr><th>Fecha</th><th>Evaluado</th><th>Cargo</th><th>Sucursal</th><th>Resultado</th><th>Total</th><th></th></tr></thead><tbody>${v.map(x=>`<tr><td>${esc(x.fecha||'-')}</td><td>${esc(x.tecnico||'-')}</td><td>${esc(x.cargo||'Técnico')}</td><td>${esc(x.sucursal||'-')}</td><td>${esc(x.estado||'-')}${x.completo?'':' (incompleta)'}</td><td class="n">${typeof x.total==='number'?x.total+'%':'—'}</td><td><button class="lnk" data-o="${esc(x.id)}">Abrir</button></td></tr>`).join('')}</tbody></table>`:''}
 function openRec(id){const x=rows.find(y=>y.id===id);if(!x)return;const d=x.data||{};
  S=Object.assign({},d.items||{});NA=Object.assign({},d.na||{});
- const map={tec:'tecnico',suc:'sucursal',lin:'linea',tip:'tipo',fec:'fecha'};
- Object.entries(map).forEach(([k,f])=>{$('f_'+k).value=x[f]||''});$('f_fb').value=d.feedback||'';
+ const map={tec:'tecnico',car:'cargo',suc:'sucursal',lin:'linea',tip:'tipo',fec:'fecha'};
+ Object.entries(map).forEach(([k,f])=>{$('f_'+k).value=x[f]||''});if(!x.cargo)$('f_car').value='Técnico';$('f_fb').value=d.feedback||'';
  M.forEach(m=>{$('c_'+m.id).value=(d.comentarios&&d.comentarios[m.id])||''});
  document.querySelectorAll('[data-na]').forEach(c=>c.checked=!!NA[c.dataset.na]);curId=id;paint();
  $('msg').textContent='Editando evaluación guardada: “Guardar” actualiza ese registro.';scrollTo(0,0)}
@@ -287,7 +288,7 @@ document.addEventListener('change',e=>{const c=e.target.closest('[data-na]');if(
 document.addEventListener('input',e=>{if(e.target.id==='ft'){renderDb();return}if(e.target.matches('#app input,#app textarea,#app select'))save()});
 $('bSave').onclick=saveDb;
 $('bCopy').onclick=()=>copy(summary(),'Resumen copiado: péguelo en correo o informe.');
-$('bNew').onclick=()=>{S={};NA={};curId=null;F.forEach(k=>{if(k!=='ev')$('f_'+k).value=''});$('f_lin').selectedIndex=0;$('f_tip').selectedIndex=0;$('f_fec').value=new Date().toLocaleDateString('sv');M.forEach(m=>$('c_'+m.id).value='');document.querySelectorAll('[data-na]').forEach(c=>c.checked=false);$('out').style.display='none';$('msg').textContent='';paint();scrollTo(0,0)};
+$('bNew').onclick=()=>{S={};NA={};curId=null;F.forEach(k=>{if(k!=='ev')$('f_'+k).value=''});$('f_car').selectedIndex=0;$('f_lin').selectedIndex=0;$('f_tip').selectedIndex=0;$('f_fec').value=new Date().toLocaleDateString('sv');M.forEach(m=>$('c_'+m.id).value='');document.querySelectorAll('[data-na]').forEach(c=>c.checked=false);$('out').style.display='none';$('msg').textContent='';paint();scrollTo(0,0)};
 $('f_fec').value=new Date().toLocaleDateString('sv');
 let d=null;try{d=JSON.parse(localStorage.getItem(K)||'null')}catch(e){}
 if(d)load(d);else paint();

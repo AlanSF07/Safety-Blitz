@@ -59,6 +59,7 @@ const app=document.getElementById('app'),$=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let E=[],P=[],tab='res',open=null,delArm=null;
 const MODS=[['m1','Protección contra caídas'],['m2','Electricidad'],['m3','Puentes y Smart Bypass'],['m4','LOTO'],['m5','Energía mecánica'],['m6','Techo de cabina'],['m7','Pozo'],['m10','Conocimiento base']];
+const CARGOS=['Técnico','Técnico de puesta en marcha','Supervisor'],carg=x=>x.cargo||'Técnico';
 const avg=a=>a.length?Math.round(a.reduce((p,q)=>p+q,0)/a.length):null;
 const norm=s=>String(s||'').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
 const cap=s=>String(s||'').trim().replace(/\s+/g,' ').toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase());
@@ -73,14 +74,15 @@ function login(m){$('tabs').hidden=true;$('out').hidden=true;
  <p class="msg err">${esc(m||'')}</p><button class="b pr" style="width:100%">Ingresar</button></form>`;
  $('lf').onsubmit=async e=>{e.preventDefault();const {error}=await sb.auth.signInWithPassword({email:$('em').value.trim(),password:$('pw').value});if(error)return login('Correo o contraseña incorrectos.');start()}}
 async function load(){const r=await sb.from('pps_evaluaciones').select('*').order('created_at',{ascending:false}).limit(2000);E=r.error?[]:r.data}
-function filt(){const s=$('fs')?.value||'',ev=$('fe')?.value||'',t=norm($('ft')?.value);return E.filter(x=>(!s||norm(x.sucursal)===s)&&(!ev||x.evaluador===ev)&&(!t||norm(x.tecnico).includes(t)))}
+function filt(){const s=$('fs')?.value||'',ev=$('fe')?.value||'',ca=$('fc')?.value||'',t=norm($('ft')?.value);return E.filter(x=>(!s||norm(x.sucursal)===s)&&(!ev||x.evaluador===ev)&&(!ca||carg(x)===ca)&&(!t||norm(x.tecnico).includes(t)))}
 function show(){document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===tab));tab==='res'?res():eva()}
 function res(){const su=[...new Map(E.map(x=>[norm(x.sucursal),cap(x.sucursal)])).entries()].filter(x=>x[0]).sort((a,b)=>a[1].localeCompare(b[1]));
  const evs=[...new Set(E.map(x=>x.evaluador).filter(Boolean))].sort();
  app.innerHTML=`<div class="grid"><label>Sucursal / ciudad<select id="fs"><option value="">Todas</option>${su.map(([k,v])=>`<option value="${esc(k)}">${esc(v)}</option>`).join('')}</select></label>
  <label>Evaluador<select id="fe"><option value="">Todos</option>${evs.map(v=>`<option>${esc(v)}</option>`).join('')}</select></label>
- <label>Técnico<input id="ft" placeholder="Buscar"></label></div><div id="out2"></div>`;
- ['fs','fe'].forEach(i=>$(i).onchange=draw);$('ft').oninput=draw;draw()}
+ <label>Cargo<select id="fc"><option value="">Todos</option>${CARGOS.map(c=>`<option>${c}</option>`).join('')}</select></label>
+ <label>Evaluado<input id="ft" placeholder="Buscar"></label></div><div id="out2"></div>`;
+ ['fs','fe','fc'].forEach(i=>$(i).onchange=draw);$('ft').oninput=draw;draw()}
 function draw(){const v=filt(),tot=v.filter(x=>typeof x.total==='number'),comp=v.filter(x=>/^Competente/.test(x.estado||'')).length;
  const md=MODS.map(([id,n])=>[n,avg(v.map(x=>x.data&&x.data.modulos&&x.data.modulos[id]&&x.data.modulos[id].v).filter(n=>typeof n==='number'))]);
  const fails={};v.forEach(x=>[...((x.data&&x.data.criticosLista)||[]),...((x.data&&x.data.oportunidades)||[])].forEach(t=>fails[t]=(fails[t]||0)+1));
@@ -89,17 +91,17 @@ function draw(){const v=filt(),tot=v.filter(x=>typeof x.total==='number'),comp=v
  ${v.length?`<h2>Promedio por módulo</h2><div class="rows">${md.map(([n,g])=>`<div class="row"><span>${n}</span><span class="tr"><i style="width:${g??0}%"></i></span><span class="v">${g==null?'—':g+'%'}</span></div>`).join('')}</div>`:''}
  ${top.length?`<h2>Ítems con más brechas</h2><table><thead><tr><th>Ítem</th><th>Veces</th></tr></thead><tbody>${top.map(([t,c])=>`<tr><td>${esc(t)}</td><td class="n">${c}</td></tr>`).join('')}</tbody></table>`:''}
  <h2>Evaluaciones</h2><div class="btns"><button class="b" id="dl">Descargar Excel (CSV)</button></div>
- ${v.length?`<table class="stack"><thead><tr><th>Fecha</th><th>Técnico</th><th>Sucursal</th><th>Evaluador</th><th>Resultado</th><th>Total</th><th></th></tr></thead><tbody>${v.map(x=>`<tr><td>${esc(x.fecha||'-')}</td><td>${esc(x.tecnico)}</td><td>${esc(cap(x.sucursal))}</td><td>${esc(x.evaluador)}</td><td>${esc(x.estado)}${x.completo?'':' <span class="pill">incompleta</span>'}</td><td class="n">${typeof x.total==='number'?x.total+'%':'—'}</td><td><button class="lnk" data-d="${esc(x.id)}">${open===x.id?'Cerrar':'Ver'}</button><button class="lnk" data-x="${esc(x.id)}">${delArm===x.id?'¿Confirmar?':'Borrar'}</button></td></tr>${open===x.id?`<tr><td colspan="7">${det(x)}</td></tr>`:''}`).join('')}</tbody></table>`:'<p class="kp">No hay evaluaciones con este filtro.</p>'}`;
+ ${v.length?`<table class="stack"><thead><tr><th>Fecha</th><th>Evaluado</th><th>Cargo</th><th>Sucursal</th><th>Evaluador</th><th>Resultado</th><th>Total</th><th></th></tr></thead><tbody>${v.map(x=>`<tr><td>${esc(x.fecha||'-')}</td><td>${esc(x.tecnico)}</td><td>${esc(carg(x))}</td><td>${esc(cap(x.sucursal))}</td><td>${esc(x.evaluador)}</td><td>${esc(x.estado)}${x.completo?'':' <span class="pill">incompleta</span>'}</td><td class="n">${typeof x.total==='number'?x.total+'%':'—'}</td><td><button class="lnk" data-d="${esc(x.id)}">${open===x.id?'Cerrar':'Ver'}</button><button class="lnk" data-x="${esc(x.id)}">${delArm===x.id?'¿Confirmar?':'Borrar'}</button></td></tr>${open===x.id?`<tr><td colspan="8">${det(x)}</td></tr>`:''}`).join('')}</tbody></table>`:'<p class="kp">No hay evaluaciones con este filtro.</p>'}`;
  $('dl').onclick=()=>csv(v)}
 function det(x){const d=x.data||{},m=d.modulos||{};
- return `<div class="det"><b>${esc(x.tecnico)}</b> · ${esc(x.linea||'')} · ${esc(x.tipo||'')} · Práctica ${x.practica??'—'}% · Teoría ${x.teoria??'—'}%
+ return `<div class="det"><b>${esc(x.tecnico)}</b> · ${esc(carg(x))} · ${esc(x.linea||'')} · ${esc(x.tipo||'')} · Práctica ${x.practica??'—'}% · Teoría ${x.teoria??'—'}%
  <ul>${MODS.map(([id,n])=>m[id]?`<li>${n}: ${m[id].v==='NA'?'No aplica':esc(m[id].v)+'%'}${d.comentarios&&d.comentarios[id]?' — '+esc(d.comentarios[id]):''}</li>`:'').join('')}</ul>
  ${(d.criticosLista||[]).length?`<b style="color:var(--bad)">Críticos no cumplidos</b><ul>${d.criticosLista.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}
  ${(d.oportunidades||[]).length?`<b>Oportunidades</b><ul>${d.oportunidades.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}
  ${d.feedback?`<b>Retroalimentación</b><p style="margin:4px 0">${esc(d.feedback)}</p>`:''}</div>`}
-function csv(v){const H=['Fecha','Técnico','Sucursal','Línea','Tipo','Evaluador','Resultado','Completa','Total %','Práctica %','Teoría %','Críticos',...MODS.map(m=>m[1]+' %'),'Críticos no cumplidos','Oportunidades','Retroalimentación'];
+function csv(v){const H=['Fecha','Evaluado','Cargo','Sucursal','Línea','Tipo','Evaluador','Resultado','Completa','Total %','Práctica %','Teoría %','Críticos',...MODS.map(m=>m[1]+' %'),'Críticos no cumplidos','Oportunidades','Retroalimentación'];
  const c=s=>{s=s==null?'':String(s).replace(/[\r\n\t]+/g,' ');return /[;"]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
- const L=[H,...v.map(x=>{const d=x.data||{},m=d.modulos||{};return[x.fecha,x.tecnico,cap(x.sucursal),x.linea,x.tipo,x.evaluador,x.estado,x.completo?'Sí':'No',x.total,x.practica,x.teoria,x.criticos,...MODS.map(([id])=>m[id]?m[id].v:''),(d.criticosLista||[]).join(' | '),(d.oportunidades||[]).join(' | '),d.feedback]})].map(r=>r.map(c).join(';')).join('\r\n');
+ const L=[H,...v.map(x=>{const d=x.data||{},m=d.modulos||{};return[x.fecha,x.tecnico,carg(x),cap(x.sucursal),x.linea,x.tipo,x.evaluador,x.estado,x.completo?'Sí':'No',x.total,x.practica,x.teoria,x.criticos,...MODS.map(([id])=>m[id]?m[id].v:''),(d.criticosLista||[]).join(' | '),(d.oportunidades||[]).join(' | '),d.feedback]})].map(r=>r.map(c).join(';')).join('\r\n');
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+L],{type:'text/csv'}));a.download='evaluaciones_PPS_'+new Date().toLocaleDateString('sv')+'.csv';document.body.appendChild(a);a.click();a.remove()}
 function eva(){app.innerHTML=`<p class="kp">Los evaluadores activos aparecen en “¿Quién evalúa?” del formulario y entran con su PIN. Al desactivar a alguien, sus evaluaciones se mantienen. Tras 5 PIN incorrectos el ingreso se bloquea 15 minutos.</p>
  <table class="stack"><thead><tr><th>Nombre</th><th>PIN</th><th>Estado</th><th></th></tr></thead><tbody>${P.map(p=>`<tr><td>${esc(p.nombre)}</td><td>${esc(p.pin)}</td><td>${p.activo?'Activo':'Inactivo'}${p.bloqueo_hasta&&new Date(p.bloqueo_hasta)>new Date()?' <span class="pill">bloqueado</span>':''}</td><td><button class="lnk" data-t="${esc(p.id)}">${p.activo?'Desactivar':'Activar'}</button><button class="lnk" data-p="${esc(p.id)}">Nuevo PIN</button></td></tr>`).join('')}</tbody></table>
