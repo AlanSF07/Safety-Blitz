@@ -113,11 +113,11 @@ const esc=s=>String(s??"").replace(/[&<>"]/g,m=>({"&":"&amp;","<":"&lt;",">":"&g
 const pad=n=>String(n).padStart(2,"0");
 const charla=n=>CHARLAS.find(c=>c.n===n)||{t:"Charla "+n,a:[],c:0};
 const TZ="America/Santiago";
-const fecha=iso=>new Date(iso).toLocaleString("es-CL",{timeZone:TZ,day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"});
+const fecha=iso=>new Date(iso).toLocaleString("es-CL",{timeZone:TZ,day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",hour12:false});
 const diaCL=iso=>new Date(iso).toLocaleDateString("en-CA",{timeZone:TZ});
 const hoyCL=()=>new Date().toLocaleDateString("en-CA",{timeZone:TZ});
 const COLS_A="id,es_relator,persona_id,nombre,rut,cargo,cargo_detalle,empresa,correo,respuesta,correcta,estado,motivo_rechazo,created_at";
-const COLS_S="id,created_at,planta,charla_num,ciclo,secuencia,semana_programa,estado,validada_at,validador_cargo,validador_email,observacion,comprobante";
+const COLS_S="id,created_at,planta,charla_num,ciclo,secuencia,semana_programa,estado,validada_at,validador_cargo,validador_email,observacion,comprobante,respuestas_at,cerrada_at,relator_persona_id";
 let CFG=null,SES=[],tab="pend",abierta=null;
 
 /* ---------- Login ---------- */
@@ -172,12 +172,26 @@ function enlazar(cont){
   if(abierta&&$("det-"+abierta))detalle(SES.find(s=>s.id===abierta));
 }
 
+const hm=t=>new Date(t).toLocaleTimeString("es-CL",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit",hour12:false});
+const mins=(a,b)=>{const m=Math.round((new Date(b)-new Date(a))/60000);return m<1?"menos de 1 min":m+" min"};
+function tiempos(s){
+  if(!s.relator_persona_id)return `<p class="muted">Tiempos: abierta ${hm(s.created_at)} · flujo clásico (el relator firmó antes de leer)</p>`;
+  const f=s.asis.map(a=>a.created_at).sort(),auto=new Date(new Date(s.created_at).getTime()+600000).toISOString();
+  const hab=s.respuestas_at||(f.length?auto:null);
+  const p=[`Abierta ${hm(s.created_at)}`];
+  if(hab)p.push(`respuestas ${hm(hab)}${s.respuestas_at?"":" (automático a los 10 min)"} · <b>lectura ${mins(s.created_at,hab)}</b>`);
+  else p.push("respuestas no habilitadas");
+  if(f.length)p.push(`firmas ${hm(f[0])}–${hm(f[f.length-1])}`);
+  p.push(s.cerrada_at?`cerrada ${hm(s.cerrada_at)} · <b>total ${mins(s.created_at,s.cerrada_at)}</b>`:"el relator no la cerró");
+  return `<p class="muted">Tiempos: ${p.join(" · ")}</p>`;
+}
 async function detalle(s){
   const box=$("det-"+s.id),c=charla(s.charla_num),editable=s.estado==="pendiente";
   const rel=s.asis.find(a=>a.es_relator);
   const urlComp=CFG.sitio_url+"comprobante.html?c="+s.comprobante;
   box.innerHTML=`<div class="row"><a class="btn small" href="${urlComp}" target="_blank" rel="noopener">Ver comprobante</a><button class="btn small" id="cc-${s.id}">Copiar link del comprobante</button></div>
     <p class="muted">Relator en terreno: <b>${esc(rel?rel.nombre:"—")}</b> · Ciclo ${s.ciclo}, sesión ${s.secuencia} de la planta, semana ${s.semana_programa} del programa</p>
+    ${tiempos(s)}
     <p class="muted">Pregunta: ${esc(c.q)} Correcta: <b>${esc(c.a[c.c]||"")}</b></p>
     ${s.asis.map(a=>`<div class="asi${a.estado==="rechazado"?" rech":""}" id="a-${a.id}">
       <div><div class="n">${esc(a.nombre)}${a.es_relator?` <span class="pill neutral">Relator</span>`:""}</div>

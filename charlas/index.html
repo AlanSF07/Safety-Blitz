@@ -89,6 +89,12 @@ ul.mis a{display:flex;flex-direction:column;gap:2px;padding:11px 0;color:var(--i
 ul.mis a span{font:400 13px/1.4 var(--f-mono);color:var(--muted)}
 
 .nota{font-size:14px;text-align:center}
+.fase .tag{background:var(--accent);color:var(--accent-ink)}
+.fase h2{margin-top:10px!important}
+.espera{border:2px dashed var(--accent)}
+.espera .dots::after{content:"";animation:dots 1.4s steps(4,end) infinite}
+@keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+.aviso{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:10;width:min(608px,calc(100% - 32px));box-shadow:0 6px 24px rgba(0,0,0,.25)}
 .spin{color:var(--muted);text-align:center;padding:30px 0}
 button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
@@ -114,7 +120,11 @@ let PERSONAL=[];
 const MENSAJES={
   CHARLA_CAMBIO:"Otro equipo acaba de registrar una charla en esta planta, así que la charla asignada cambió. Vuelve al inicio y ábrela de nuevo.",
   PROGRAMA_NO_INICIADO:"El programa de charlas aún no comienza. Consulta a Prevención de Riesgos.",
-  SESION_CERRADA:"Esta charla ya está cerrada. Las sesiones se pueden firmar hasta 12 horas después de abrirse.",
+  SESION_CERRADA:"Esta charla ya está cerrada.",
+  RESPUESTAS_NO_HABILITADAS:"El relator aún no habilita las respuestas. Espera un momento.",
+  TOKEN_INVALIDO:"Solo el celular que abrió la charla puede hacer esto.",
+  PIN_BLOQUEADO:"Demasiados intentos con el PIN. Espera 15 minutos e inténtalo de nuevo.",
+  PIN_INCORRECTO:"No tienes PIN asignado. Pídeselo a Prevención de Riesgos.",
   SESION_NO_EXISTE:"No encontramos esta charla. Revisa que el código QR sea el correcto.",
   RUT_DUPLICADO:"Esta persona ya firmó esta charla.",
   RUT_INVALIDO:"El RUT no es válido.",
@@ -246,19 +256,29 @@ function args(d){
 }
 function bloquear(b,t){const e=document.getElementById("enviar");e.disabled=b;e.textContent=t}
 function resultado(c,ok){return ok?`<p>Respuesta correcta.</p>`:`<p>Tu respuesta no fue la correcta. La correcta es: <b>${esc(c.a[c.c])}</b>.</p>`}
-const fechaCorta=t=>new Date(t).toLocaleString("es-CL",{timeZone:"America/Santiago",day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"});
+const fechaCorta=t=>new Date(t).toLocaleString("es-CL",{timeZone:"America/Santiago",day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit",hour12:false});
+
+/* ---------- Temporizador de consultas (uno a la vez) ---------- */
+let timer=null,tick=null;
+function detener(){clearInterval(timer);timer=null;tick=null;const a=document.getElementById("aviso");if(a)a.remove()}
+function repetir(fn,ms){detener();tick=fn;timer=setInterval(fn,ms)}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&tick)tick()});
+const hora=t=>new Date(t).toLocaleTimeString("es-CL",{timeZone:"America/Santiago",hour:"2-digit",minute:"2-digit",hour12:false});
+const primerNombre=n=>String(n||"el relator").split(" ")[0];
 
 /* ---------- Inicio ---------- */
 function inicio(){
+  detener();
   const abierta=ls.get("sesion_abierta");
-  const vigente=abierta&&(Date.now()-abierta.t<12*3600e3);
+  const vigente=abierta&&abierta.tok&&(Date.now()-abierta.t<12*3600e3);
+  if(abierta&&!vigente)ls.del("sesion_abierta");
   const mias=ls.get("mis_charlas")||[];
   app.innerHTML=`
     ${vigente?`<div class="card"><h2>Tienes una charla abierta</h2><p class="muted">Planta ${esc(abierta.planta)} · Charla ${pad(abierta.n)}</p>
-      <div class="stack" style="margin-top:12px"><button class="btn primary" id="volver">Volver al QR</button></div></div>`:""}
+      <div class="stack" style="margin-top:12px"><button class="btn primary" id="volver">Volver a la charla</button></div></div>`:""}
     <div class="card">
       <h2>Abrir la charla de hoy</h2>
-      <p class="muted">Si tú diriges la charla, elige la planta. La charla que corresponde se asigna sola.</p>
+      <p class="muted">Si tú diriges la charla, elige la planta. La charla que corresponde se asigna sola. Abres con tu nombre y PIN, y el grupo se une con el QR.</p>
       <div class="plantas"><button class="btn" data-p="Laja">Laja</button><button class="btn" data-p="Santa Fe">Santa Fe</button></div>
     </div>
     <div class="card"><h2>¿Te sumas a una charla?</h2><p class="muted">Escanea con la cámara el código QR que muestra quien dirige la charla.</p></div>
@@ -268,7 +288,7 @@ function inicio(){
         :`<p class="muted">Aquí aparecerán los comprobantes de las charlas que registres en este celular.</p>`}
       <div class="stack" style="margin-top:12px"><button class="btn ghost" id="buscar">Buscar mis charlas con PIN</button></div>
     </div>`;
-  if(vigente)document.getElementById("volver").onclick=()=>sesionAbierta(abierta.id);
+  if(vigente)document.getElementById("volver").onclick=()=>relator(abierta.id);
   app.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>abrir(b.dataset.p));
   document.getElementById("buscar").onclick=buscar;
   window.scrollTo(0,0);
@@ -307,90 +327,175 @@ async function buscar(){
   window.scrollTo(0,0);
 }
 
+/* ---------- Abrir la charla (relator con nombre + PIN) ---------- */
 async function abrir(planta){
+  detener();
   app.innerHTML=`<p class="spin">Buscando la charla de ${esc(planta)}…</p>`;
   let a;
   try{[a]=await Promise.all([rpc("charlas_asignada",{p_planta:planta}),cargarPersonal()])}catch(e){app.innerHTML=`<p class="err">${esc(e.message)}</p>`;return}
   if(!a.iniciado){app.innerHTML=`<div class="card"><h2>Aún no hay charlas</h2><p class="muted">El programa comienza el ${esc(a.inicio)}.</p></div><button class="btn ghost" id="back">Volver</button>`;document.getElementById("back").onclick=inicio;return}
-  const c=charla(a.charla_num);
-  app.innerHTML=`<button class="link" style="align-self:flex-start" id="back">← Cambiar planta</button>`+vistaCharla(c,planta)+
-    vistaForm(c,planta,"Tus datos (diriges la charla)","Registrar mi participación","Al registrar tu participación, tu firma queda guardada y se muestra el QR para que los demás asistentes se sumen.");
+  const c=charla(a.charla_num),prev=ls.get("persona");
+  app.innerHTML=`<button class="link" style="align-self:flex-start" id="back">← Cambiar planta</button>
+    <div class="card"><div class="meta"><span class="tag">Charla ${pad(c.n)}</span><span class="tag">Planta ${esc(planta)}</span></div>
+      <h2 style="margin-top:10px">${esc(c.t)}</h2>
+      <p class="muted">Es la charla que corresponde hoy. Al abrirla aparece el QR para que el grupo se una y la lea en su celular.</p></div>
+    <form class="card" id="af" novalidate><h3>¿Quién dirige la charla?</h3>
+      <div class="field"><label for="ap">Relator</label><select id="ap"><option value="">Selecciona tu nombre</option>${PERSONAL.map(p=>`<option value="${p.id}" ${String(p.id)===String(prev)?"selected":""}>${esc(p.nombre)}</option>`).join("")}</select></div>
+      <div class="field"><label for="apin">Tu PIN</label><input id="apin" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off"></div>
+      <p class="err" id="err" hidden></p>
+      <div class="stack"><button class="btn primary" type="submit" id="enviar">Abrir charla y mostrar QR</button>
+      <p class="muted nota">Tú también respondes y firmas, después de leer la charla con el grupo.</p></div>
+    </form>`;
   document.getElementById("back").onclick=inicio;
-  prepararForm(ls.get("persona"));
-  document.getElementById("form").addEventListener("submit",async e=>{
-    e.preventDefault();const d=leerForm();if(!d)return;
-    bloquear(true,"Guardando…");
-    try{
-      const r=await rpc("charlas_abrir_sesion",{p_planta:planta,p_charla_num:c.n,...args(d)});
-      if(d.persona_id)ls.set("persona",d.persona_id);
-      guardarMia({c:r.comprobante,n:c.n,titulo:c.t,planta,t:Date.now(),nombre:r.nombre});
-      ls.set("sesion_abierta",{id:r.id,comp:r.comprobante,planta,n:c.n,t:Date.now()});
-      sesionAbierta(r.id,{ok:r.correcta,c});
-    }catch(err){mostrarError(err.message);bloquear(false,"Registrar mi participación")}
-  });
+  document.getElementById("af").onsubmit=async e=>{
+    e.preventDefault();
+    const id=document.getElementById("ap").value,pin=document.getElementById("apin").value.trim();
+    if(!id)return mostrarError("Selecciona tu nombre.");
+    if(!/^\d{4}$/.test(pin))return mostrarError("El PIN tiene 4 dígitos.");
+    bloquear(true,"Abriendo…");
+    let r;try{r=await rpc("charlas_abrir_v2",{p_planta:planta,p_charla_num:c.n,p_persona_id:+id,p_pin:pin})}catch(err){mostrarError(err.message);bloquear(false,"Abrir charla y mostrar QR");return}
+    if(!r.ok){mostrarError("El PIN no es correcto.");bloquear(false,"Abrir charla y mostrar QR");return}
+    ls.set("persona",+id);
+    ls.set("sesion_abierta",{id:r.id,tok:r.token,planta,n:c.n,t:Date.now(),persona:+id});
+    relator(r.id);
+  };
   window.scrollTo(0,0);
 }
 
-/* ---------- Pantalla del QR ---------- */
-let refresco=null;
-async function sesionAbierta(id,res){
-  clearInterval(refresco);
-  const url=location.origin+location.pathname+"?s="+id;
-  const ab=ls.get("sesion_abierta")||{};
+/* ---------- Pantalla del relator: QR, fases y firmas ---------- */
+async function relator(id){
+  detener();
+  const ab=ls.get("sesion_abierta");
+  if(!ab||ab.id!==id||!ab.tok){inicio();return}
   app.innerHTML=`<p class="spin">Cargando…</p>`;
-  let s;try{s=await rpc("charlas_obtener_sesion",{p_id:id})}catch(e){app.innerHTML=`<p class="err">${esc(e.message)}</p>`;return}
-  if(!s){ls.del("sesion_abierta");inicio();return}
-  const c=charla(s.charla_num);
+  let s;try{s=await rpc("charlas_obtener_sesion",{p_id:id})}catch(e){app.innerHTML=`<p class="err">${esc(e.message)}</p><button class="btn ghost" id="re">Reintentar</button>`;document.getElementById("re").onclick=()=>relator(id);return}
+  if(!s||!s.abierta){ls.del("sesion_abierta");inicio();return}
+  const c=charla(s.charla_num),url=location.origin+location.pathname+"?s="+id;
+  const titulo="Comprobante charla "+pad(c.n)+" · "+c.t+" · Planta "+s.planta;
   app.innerHTML=`
-    ${res?`<div class="done${res.ok?"":" bad"}"><h2>Charla abierta</h2>${resultado(res.c,res.ok)}</div>`:""}
+    <div class="card fase" id="fase"></div>
     <div class="card">
       <h2>Que los demás escaneen este QR</h2>
       <p class="muted">Charla ${pad(c.n)} · ${esc(c.t)} · Planta ${esc(s.planta)}</p>
       <div class="qr" id="qr"></div>
       <div class="copy"><input id="url" readonly value="${esc(url)}"><button id="copiar">Copiar</button></div>
     </div>
-    <div class="card"><span class="lbl" id="nAsis">Firmaron (${s.asistentes.length})</span><ul class="asis" id="asis">${s.asistentes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul></div>
-    <div class="stack">
-      <button class="btn primary" id="otra" ${s.abierta?"":"disabled"}>Registrar otra persona en este celular</button>
-      ${ab.comp&&ab.id===id?`<a class="btn ghost" href="${linkComprobante(ab.comp)}">Ver comprobante</a>${btnCompartir(ab.comp,"Comprobante charla "+pad(c.n)+" · "+c.t+" · Planta "+s.planta)}`:""}
-      <button class="btn ghost" id="fin">Terminar charla</button>
-    </div>`;
+    <div class="card"><span class="lbl" id="nAsis"></span><ul class="asis" id="asis"></ul></div>
+    <div class="stack" id="acciones"></div>
+    ${vistaCharla(c,s.planta)}`;
   try{new QRCode(document.getElementById("qr"),{text:url,width:480,height:480,correctLevel:QRCode.CorrectLevel.M})}catch(e){document.getElementById("qr").textContent="No se pudo dibujar el QR. Comparte el link."}
   document.getElementById("copiar").onclick=async()=>{const i=document.getElementById("url");try{await navigator.clipboard.writeText(i.value);document.getElementById("copiar").textContent="Copiado"}catch(e){i.select()}};
-  document.getElementById("otra").onclick=()=>{clearInterval(refresco);asistente(id,true)};
-  document.getElementById("fin").onclick=()=>{clearInterval(refresco);ls.del("sesion_abierta");app.innerHTML=`<div class="done"><h2>Charla terminada</h2><p>Quedaron ${s.asistentes.length} firmas registradas. Prevención de Riesgos la revisará y validará.</p></div>
-    <div class="stack">${ab.comp?`<a class="btn primary" href="${linkComprobante(ab.comp)}">Ver comprobante</a>${btnCompartir(ab.comp,"Comprobante charla "+pad(c.n)+" · "+c.t+" · Planta "+s.planta)}`:""}<button class="btn ghost" id="ini">Volver al inicio</button></div>`;document.getElementById("ini").onclick=inicio;enlazarCompartir()};
-  enlazarCompartir();
-  refresco=setInterval(async()=>{try{const n=await rpc("charlas_obtener_sesion",{p_id:id});if(n){document.getElementById("asis").innerHTML=n.asistentes.map(x=>`<li>${esc(x)}</li>`).join("");document.getElementById("nAsis").textContent=`Firmaron (${n.asistentes.length})`}}catch(e){}},10000);
+
+  let clave="",ult=s;
+  const pintar=s=>{
+    ult=s;
+    const n=s.asistentes.length;
+    document.getElementById("nAsis").textContent=`Firmaron (${n})`;
+    document.getElementById("asis").innerHTML=s.asistentes.map(x=>`<li>${esc(x)}</li>`).join("");
+    const k=[s.habilitada,s.relator_firmo,n>0].join();
+    if(k===clave)return;clave=k;
+    const ab=ls.get("sesion_abierta")||{};
+    document.getElementById("fase").innerHTML=!s.habilitada
+      ?`<span class="tag">Paso 1 · Lectura</span><h2>Lean la charla juntos</h2>
+        <p class="muted">Cada uno la ve en su celular al escanear el QR, y el contenido también está abajo en esta pantalla. Cuando terminen, habilita las respuestas.${s.auto_at?` Si no lo haces, se habilitan solas a las ${hora(s.auto_at)}.`:""}</p>
+        <div class="stack" style="margin-top:12px"><button class="btn primary" id="hab">Habilitar respuestas</button></div>`
+      :`<span class="tag">Paso 2 · Respuestas</span><h2>Respuestas habilitadas</h2>
+        <p class="muted">Cada uno responde y firma en su celular. ${s.relator_firmo?"Ya firmaste como relator.":"<b>Te falta firmar a ti.</b>"}</p>
+        <div class="stack" style="margin-top:12px">${s.relator_firmo?"":`<button class="btn primary" id="yo">Firmar yo (relator)</button>`}
+        <button class="btn" id="otra">Registrar otra persona en este celular</button></div>`;
+    document.getElementById("acciones").innerHTML=n
+      ?`${ab.comp?`<a class="btn ghost" href="${linkComprobante(ab.comp)}">Ver comprobante</a>${btnCompartir(ab.comp,titulo)}`:""}<button class="btn ghost" id="fin">Terminar charla</button>`
+      :`<button class="btn ghost" id="fin">Cancelar charla</button>`;
+    enlazarCompartir();
+    const g=x=>document.getElementById(x);
+    if(g("hab"))g("hab").onclick=async()=>{const b=g("hab");b.disabled=true;b.textContent="Habilitando…";
+      try{await rpc("charlas_habilitar",{p_id:id,p_token:ab.tok});clave="";pintar(await rpc("charlas_obtener_sesion",{p_id:id}))}
+      catch(e){b.disabled=false;b.textContent="Habilitar respuestas";alert(e.message)}};
+    if(g("yo"))g("yo").onclick=()=>asistente(id,true,{relator:ab.persona});
+    if(g("otra"))g("otra").onclick=()=>asistente(id,true);
+    g("fin").onclick=()=>terminar(id,ult);
+  };
+  pintar(s);
+  repetir(async()=>{try{const n=await rpc("charlas_obtener_sesion",{p_id:id});if(!n||!n.abierta){detener();ls.del("sesion_abierta");inicio();return}pintar(n)}catch(e){}},5000);
   window.scrollTo(0,0);
 }
 
-/* ---------- Asistente (por QR o en el mismo celular) ---------- */
-async function asistente(id,mismoCelular){
-  app.innerHTML=`<p class="spin">Cargando la charla…</p>`;
-  let s;try{[s]=await Promise.all([rpc("charlas_obtener_sesion",{p_id:id}),cargarPersonal()])}catch(e){app.innerHTML=`<p class="err">${esc(e.message)}</p>`;return}
-  if(!s){app.innerHTML=`<div class="card"><h2>Charla no encontrada</h2><p class="muted">${MENSAJES.SESION_NO_EXISTE}</p></div>`;return}
-  if(!s.abierta){app.innerHTML=`<div class="card"><h2>Charla cerrada</h2><p class="muted">${MENSAJES.SESION_CERRADA}</p></div><button class="btn ghost" id="ini">Ir al inicio</button>`;document.getElementById("ini").onclick=inicio;return}
+async function terminar(id,s){
+  const ab=ls.get("sesion_abierta")||{},n=s.asistentes.length;
+  if(!n&&!confirm("Nadie ha firmado. La charla se cancelará y no contará en el programa. ¿Cancelar?"))return;
+  if(n&&!s.relator_firmo&&!confirm("Aún no firmas como relator. ¿Terminar la charla igual? Después nadie más podrá firmar."))return;
+  if(n&&s.relator_firmo&&!confirm(`Terminar la charla con ${n} firma${n===1?"":"s"}. Después nadie más podrá firmar. ¿Continuar?`))return;
+  detener();
+  let r;try{r=await rpc("charlas_terminar",{p_id:id,p_token:ab.tok})}catch(e){alert(e.message);relator(id);return}
+  ls.del("sesion_abierta");
   const c=charla(s.charla_num);
+  app.innerHTML=r.anulada
+    ?`<div class="done bad"><h2>Charla cancelada</h2><p>No quedó registrada y no cuenta en el programa.</p></div><div class="stack"><button class="btn primary" id="ini">Volver al inicio</button></div>`
+    :`<div class="done"><h2>Charla terminada</h2><p>Quedaron ${r.firmas} firma${r.firmas===1?"":"s"} registradas. Prevención de Riesgos la revisará y validará.</p></div>
+      <div class="stack">${ab.comp?`<a class="btn primary" href="${linkComprobante(ab.comp)}">Ver comprobante</a>${btnCompartir(ab.comp,"Comprobante charla "+pad(c.n)+" · "+c.t+" · Planta "+s.planta)}`:""}<button class="btn ghost" id="ini">Volver al inicio</button></div>`;
+  document.getElementById("ini").onclick=inicio;enlazarCompartir();window.scrollTo(0,0);
+}
+
+/* ---------- Asistente (por QR o en el celular del relator) ---------- */
+async function asistente(id,mismoCelular,opts){
+  opts=opts||{};detener();
+  app.innerHTML=`<p class="spin">Cargando la charla…</p>`;
+  let s;try{[s]=await Promise.all([rpc("charlas_obtener_sesion",{p_id:id}),cargarPersonal()])}catch(e){app.innerHTML=`<p class="err">${esc(e.message)}</p><button class="btn ghost" id="re">Reintentar</button>`;document.getElementById("re").onclick=()=>asistente(id,mismoCelular,opts);return}
+  if(!s){app.innerHTML=`<div class="card"><h2>Charla no encontrada</h2><p class="muted">${MENSAJES.SESION_NO_EXISTE}</p></div>`;return}
+  const cerrada=s=>`<div class="card"><h2>${s.anulada?"Charla cancelada":"Charla cerrada"}</h2><p class="muted">${s.anulada?"El relator canceló esta charla.":MENSAJES.SESION_CERRADA}</p></div><button class="btn ghost" id="ini">Ir al inicio</button>`;
+  if(!s.abierta){app.innerHTML=cerrada(s);document.getElementById("ini").onclick=inicio;return}
+  const c=charla(s.charla_num),volver=()=>relator(id);
   app.innerHTML=(mismoCelular?`<button class="link" style="align-self:flex-start" id="back">← Volver al QR</button>`:"")+
-    `<p class="muted">Charla dirigida por ${esc(s.relator)}</p>`+vistaCharla(c,s.planta)+vistaForm(c,s.planta,"Tus datos","Registrar mi participación","Tu firma queda guardada en esta charla.");
-  if(mismoCelular)document.getElementById("back").onclick=()=>sesionAbierta(id);
-  prepararForm(mismoCelular?null:ls.get("persona"));
-  document.getElementById("form").addEventListener("submit",async e=>{
-    e.preventDefault();const d=leerForm();if(!d)return;
-    bloquear(true,"Guardando…");
+    `<p class="muted">Charla dirigida por ${esc(s.relator)}</p>`+vistaCharla(c,s.planta)+`<div id="zona"></div>`;
+  if(mismoCelular)document.getElementById("back").onclick=volver;
+  const zona=document.getElementById("zona");
+
+  const mostrarForm=()=>{
+    zona.innerHTML=vistaForm(c,s.planta,opts.relator?"Tu firma como relator":"Tus datos","Registrar mi participación","Tu firma queda guardada en esta charla.");
+    prepararForm(opts.relator||(mismoCelular?null:ls.get("persona")));
+    document.getElementById("form").addEventListener("submit",async e=>{
+      e.preventDefault();const d=leerForm();if(!d)return;
+      bloquear(true,"Guardando…");
+      try{
+        const r=await rpc("charlas_registrar_asistente",{p_sesion:id,...args(d)});
+        const item={c:r.comprobante,n:c.n,titulo:c.t,planta:s.planta,t:Date.now(),nombre:r.nombre};
+        if(mismoCelular){const ab=ls.get("sesion_abierta");if(ab&&ab.id===id){ab.comp=r.comprobante;ls.set("sesion_abierta",ab)}if(r.es_relator)guardarMia(item)}
+        else{if(d.persona_id)ls.set("persona",d.persona_id);guardarMia(item)}
+        app.innerHTML=`<div class="done${r.correcta?"":" bad"}"><h2>Participación registrada</h2><p>${esc(r.nombre)}${r.es_relator?" (relator)":""} · Charla ${pad(c.n)}</p>${resultado(c,r.correcta)}</div>
+          <div class="stack">${mismoCelular?`<button class="btn primary" id="qrb">Volver al QR</button><button class="btn" id="otra">Registrar otra persona</button>`
+            :`<a class="btn primary" href="${linkComprobante(r.comprobante)}">Ver comprobante</a>${btnCompartir(r.comprobante,"Comprobante charla "+pad(c.n)+" · "+c.t+" · Planta "+s.planta)}<button class="btn ghost" id="otra">Registrar otra persona en este celular</button>`}</div>`;
+        enlazarCompartir();
+        document.getElementById("otra").onclick=()=>asistente(id,true);
+        if(mismoCelular)document.getElementById("qrb").onclick=volver;
+        window.scrollTo(0,0);
+      }catch(err){mostrarError(err.message);bloquear(false,"Registrar mi participación")}
+    });
+  };
+
+  if(s.habilitada){mostrarForm();window.scrollTo(0,0);return}
+
+  zona.innerHTML=`<div class="card espera"><span class="tag">Paso 1 · Lectura</span><h2 style="margin-top:10px">Lee la charla</h2>
+    <p class="muted">La pregunta y la firma aparecerán aquí solas cuando ${esc(primerNombre(s.relator))} habilite las respuestas. No necesitas recargar la página.</p>
+    <p class="muted" style="margin-top:8px"><span class="dots" id="est">Esperando</span></p>
+    <div class="stack" style="margin-top:12px"><button class="btn ghost" id="rev">Revisar de nuevo</button></div></div>`;
+  const revisar=async()=>{
+    const est=document.getElementById("est");
     try{
-      const r=await rpc("charlas_registrar_asistente",{p_sesion:id,...args(d)});
-      if(!mismoCelular){if(d.persona_id)ls.set("persona",d.persona_id);guardarMia({c:r.comprobante,n:c.n,titulo:c.t,planta:s.planta,t:Date.now(),nombre:r.nombre})}
-      app.innerHTML=`<div class="done${r.correcta?"":" bad"}"><h2>Participación registrada</h2><p>${esc(r.nombre)} · Charla ${pad(c.n)}</p>${resultado(c,r.correcta)}</div>
-        <div class="stack">${mismoCelular?`<button class="btn primary" id="otra">Registrar otra persona</button>${btnCompartir(r.comprobante,"Comprobante charla "+pad(c.n)+" · "+c.t+" · Planta "+s.planta)}<button class="btn ghost" id="qrb">Volver al QR</button>`
-          :`<a class="btn primary" href="${linkComprobante(r.comprobante)}">Ver comprobante</a>${btnCompartir(r.comprobante,"Comprobante charla "+pad(c.n)+" · "+c.t+" · Planta "+s.planta)}<button class="btn ghost" id="otra">Registrar otra persona en este celular</button>`}</div>`;
-      enlazarCompartir();
-      document.getElementById("otra").onclick=()=>asistente(id,true);
-      if(mismoCelular)document.getElementById("qrb").onclick=()=>sesionAbierta(id);
-      window.scrollTo(0,0);
-    }catch(err){mostrarError(err.message);bloquear(false,"Registrar mi participación")}
-  });
+      const n=await rpc("charlas_obtener_sesion",{p_id:id});
+      if(!n||!n.abierta){detener();zona.innerHTML=cerrada(n||{});document.getElementById("ini").onclick=inicio;return}
+      if(!n.habilitada){if(est)est.textContent="Esperando";return}
+      detener();
+      try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}
+      mostrarForm();
+      const av=document.createElement("button");av.id="aviso";av.className="btn primary aviso";av.textContent="Respuestas habilitadas · Responder ↓";
+      av.onclick=()=>{av.remove();document.getElementById("form").scrollIntoView({behavior:"smooth",block:"start"})};
+      document.body.appendChild(av);
+      const f=document.getElementById("form");
+      if("IntersectionObserver" in window){const io=new IntersectionObserver(es=>{if(es.some(x=>x.isIntersecting)){av.remove();io.disconnect()}});io.observe(f)}
+    }catch(e){if(est)est.textContent="Sin conexión, seguimos intentando"}
+  };
+  document.getElementById("rev").onclick=revisar;
+  repetir(revisar,5000);
   window.scrollTo(0,0);
 }
 
